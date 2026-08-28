@@ -41,25 +41,28 @@
 
 ```
 codesurfing/
-├── index.html              Stage 1 단독 프로토타입 (⚠️ 아래 설명 참고)
+├── index.html              ✅ 로비 + 게임 화면
 ├── js/
-│   ├── stages.js           ✅ Stage 1~10 데이터 (완료, 검증됨)
-│   └── storage.js          ✅ 저장 계층 (완료, 서버 교체 가능하게 설계)
+│   ├── stages.js           ✅ Stage 1~10 데이터
+│   ├── engine.js           ✅ 시뮬레이션 규칙 (화면·검증 도구 공용)
+│   ├── storage.js          ✅ 저장 계층 (서버 교체 가능하게 설계)
+│   └── game.js             ✅ 화면과 조작
 ├── tools/
-│   └── verify-stages.js    ✅ 스테이지 검증 도구
+│   ├── verify-stages.js    ✅ 스테이지 검증
+│   └── verify-ui.js        ✅ 화면 연결 검증
+├── scripts/
+│   └── windows-deploy.ps1  ✅ 서버 배치 스크립트 (UTF-8 BOM 필수)
+├── deploy/caddy/
+│   └── game.caddy          ✅ Caddy 설정 (배포에 미포함, 최초 1회 수동)
 └── docs/
-    ├── GAME_DESIGN.md      기획 문서
+    ├── GAME_DESIGN.md      기획
+    ├── SERVER_SETUP.md     ⭐ 서버 최초 설정 지시서
+    ├── DEPLOY.md           배포 동작과 함정
     └── HANDOFF.md          이 문서
 ```
 
-### ⚠️ index.html 관련 주의
-
-`index.html`은 **가장 먼저 만든 Stage 1 전용 프로토타입**이라, 나중에 만든
-`js/stages.js`와 `js/storage.js`를 **아직 안 쓰고 있습니다.** 맵과 로직이
-HTML 안에 하드코딩돼 있어요.
-
-→ **다음 작업은 이 index.html을 stages.js / storage.js를 쓰도록 다시 만드는 것**입니다.
-   (아래 "다음 할 일" 참고)
+Stage 1~10 을 **실제로 플레이할 수 있는 상태**다. 로비에서 스테이지를 고르고,
+블록을 쌓아 실행하면 애니메이션으로 재생되고, 결과와 기록이 저장된다.
 
 ### 완료된 것
 
@@ -115,16 +118,23 @@ minwook.myds.me  (시놀로지 NAS, 외부 공개)
                   └→ PHP + MySQL/MariaDB
 ```
 
-랭킹 API를 붙이기엔 **좋은 환경**입니다. PHP와 DB가 이미 있어서 추가 설치가 필요 없어요.
+이건 **NAS 쪽**이고, 게임이 올라갈 곳은 그 뒤의 `wook-server`(Windows)입니다.
+기존 서비스들이 여기서 돌고 있습니다:
+
+| 서비스 | 주소 | 포트 |
+|--------|------|------|
+| krpatcharchive-v2 | (별도 도메인) | 3000 |
+| coteum | coteum.minwook.net | 3301 |
+| **코드서핑** | **game.minwook.net/coding-surfing** | (API 없음, 3302 예약) |
+
+배포는 GitHub Actions 러너가 Tailscale 로 들어가 SSH 로 파일을 올리는 방식입니다.
+coteum, krpatcharchive-v2 와 같습니다. 자세한 건 [`DEPLOY.md`](./DEPLOY.md).
 
 ### 원격 세션에서 확인 못 한 것
 `\\wook-server`는 내부망 이름이라 원격(클라우드) 세션에서는 접근이 **불가능**합니다.
 (이름 해석 실패, SMB 445 포트 차단 확인함)
 
-**로컬 세션에서 확인해야 할 것:**
-- [ ] Caddyfile 내용과 위치
-- [ ] 웹 루트 경로 (`/volume1/web/...` 등)
-- [ ] MySQL 접속 가능 여부 / 새 DB 만들 권한
+**로컬 세션에서 할 것** → [`SERVER_SETUP.md`](./SERVER_SETUP.md) 참고
 
 ### 🔴 보안 이슈 (게임과 별개로 처리 필요)
 
@@ -143,21 +153,28 @@ minwook.myds.me  (시놀로지 NAS, 외부 공개)
 
 ## 5. 다음 할 일 (우선순위 순)
 
-### A. 게임 본체 재구성 ← **여기부터**
-`index.html`이 아직 Stage 1 전용입니다. 이걸 다음처럼 바꿔야 합니다:
-- [ ] `stages.js` / `storage.js`를 불러와서 쓰도록 수정
-- [ ] **로비 화면**: 스테이지 선택 그리드, 잠금/해금 표시, 최고 기록, 현재 호칭
-- [ ] **게임 화면**: 스테이지별로 허용된 블록만 팔레트에 표시
-      (`stage.blocks` 참고 — Stage 1은 "앞으로 가기" 하나뿐)
-- [ ] 클리어 시 진행도 저장 + 다음 스테이지 해금
-- [ ] 결과 화면에 최적 블록 수 대비 평가 + 김준 대사
+### A. 서버 최초 설정 ← **여기부터** (로컬 세션 필요)
+[`SERVER_SETUP.md`](./SERVER_SETUP.md) 를 그대로 따라가면 됩니다.
+운영 중인 서비스가 여러 개라 **순서가 중요합니다.**
 
-### B. 서버 연동 (로컬 세션 필요)
-- [ ] Caddyfile 확인 후 `/cs-api/` 라우트 추가
-- [ ] `rank.php` 작성 (랭킹 등록/조회)
-- [ ] MySQL 테이블 생성
-- [ ] CORS에 `https://michinid.github.io` 허용
-- [ ] `storage.js`의 함수 본문을 fetch로 교체
+### B. 실제로 눌러보기 (로컬 세션 필요)
+원격 세션은 코드가 맞는지 논리로만 검증했습니다. 자동 검사는 두 개뿐이고
+(`verify-stages.js`, `verify-ui.js`), 아래는 **아직 사람이 확인하지 않았습니다**:
+- [ ] 터치로 블록이 잘 눌리는지 (버튼 크기, 반응)
+- [ ] 실행 애니메이션이 자연스러운지 (`STEP_MS = 260`, `game.js`)
+- [ ] 화면 회전·크기 변경 시 캐릭터가 칸에서 어긋나지 않는지
+- [ ] 작은 화면(5.5인치 이하)에서 잘리는 곳이 없는지
+- [ ] Stage 10(29블록)에서 코드 영역 스크롤이 답답하지 않은지
+
+### C. 콘텐츠 확장
+- [ ] Stage 11~20 (각성기 / 조건문 / 팩맨류)
+- [ ] "만약에 [조건] 하면" 블록 — `engine.js`의 `step()`에 분기 처리 추가 필요
+- [ ] 챕터 전환 연출 (호칭 승급)
+
+### D. 랭킹 서버
+- [ ] API 를 3302 포트에 올리기
+- [ ] `game.caddy` 의 `handle /api/*` 주석 해제 → validate → reload
+- [ ] `storage.js` 함수 본문을 fetch 로 교체 (호출부는 이미 전부 async)
 
 제안 스키마:
 ```sql
@@ -176,13 +193,7 @@ CREATE TABLE rankings (
 ```
 `program`을 저장해두면 나중에 서버에서 실제로 돌려보고 **랭킹 조작을 검증**할 수 있습니다.
 
-### C. 콘텐츠 확장
-- [ ] Stage 11~20 (각성기 / 조건문 / 팩맨류)
-- [ ] "만약에 [조건] 하면" 블록 구현
-- [ ] 챕터 전환 연출 (호칭 승급)
-
-### D. 배포
-- [ ] GitHub Pages에서 동작 확인
+### E. 스토어 출시
 - [ ] Capacitor로 APK 래핑
 - [ ] 플레이스토어 등록
 
