@@ -4,7 +4,10 @@
   GitHub Actions 가 게임 파일을 zip 으로 올린 뒤 이 스크립트를 실행한다.
   손으로 돌릴 때도 같은 인자를 쓴다.
 
-      .\windows-deploy.ps1 -Game codesurfing -Payload C:\wooggomgames\_deploy\codesurfing\payload.zip
+      .\windows-deploy.ps1 -Game coding-surfing -Payload C:\wooggomgames\_deploy\coding-surfing\payload.zip
+
+  -Game 은 서버 폴더 이름이자 URL 경로다. 저장소 폴더(codesurfing)와 다르다.
+  손으로 돌릴 때 여기를 틀리면 엉뚱한 폴더에 배포된다.
 
   게임마다 이 스크립트를 그대로 재사용한다. -Game 만 바꾸면 된다.
 
