@@ -5,8 +5,12 @@ name: Deploy codesurfing
 # 서버는 Tailscale 안에만 있고 공인 SSH 포트가 없다. 러너가 먼저 tailnet 에
 # 합류한 뒤 SSH 로 들어간다. coteum / krpatcharchive-v2 와 같은 방식이다.
 #
+# 게임은 웍꼼게임즈(C:/wooggomgames) 아래에 게임별 폴더로 들어간다.
+# 게임을 추가할 때는 이 파일을 복사해서 GAME 과 paths 만 바꾸면 된다.
+# Caddy 설정은 게임 전체가 공용으로 쓰므로 배포에 포함하지 않는다.
+#
 # 이 저장소는 프로젝트가 여러 개(vwcalc, sseodum, codesurfing)라서
-# paths 로 codesurfing 만 걸러낸다. 다른 프로젝트를 건드렸을 때 배포가 돌지 않는다.
+# paths 로 codesurfing 만 걸러낸다.
 
 on:
   push:
@@ -31,44 +35,55 @@ jobs:
     env:
       SSH_HOST: ${{ vars.SSH_HOST }}
       SSH_USER: ${{ vars.SSH_USER }}
+      # 서버에 올라가는 폴더 이름이자 URL 경로.
+      # 저장소 폴더는 codesurfing 이고 서비스 경로는 coding-surfing 이다.
+      # 둘이 다른 것은 의도한 것이므로 한쪽만 보고 고치지 말 것.
+      GAME: coding-surfing
       # 경로에 역슬래시를 쓰지 않는다.
       # bash → ssh → cmd → PowerShell 을 지나는 동안 역슬래시가 한 겹씩 사라져
       # 조용히 다른 경로가 된다. PowerShell 은 슬래시 경로를 그대로 받는다.
-      DEPLOY_PATH: C:/codesurfing
-      SITE: https://codesurfing.minwook.net
+      ROOT: C:/wooggomgames
+      SITE: https://game.minwook.net/coding-surfing
 
     steps:
       - uses: actions/checkout@v4
 
-      # 배포 전 게이트. 풀 수 없는 스테이지가 섞이면 여기서 막는다.
-      # 빌드가 없는 정적 사이트라 이게 유일한 자동 검사다.
+      # 배포 전 게이트. 빌드가 없는 정적 사이트라 이 검사들이 전부다.
+      #
+      # 스테이지: 풀 수 없는 맵이 섞이면 막는다.
+      # 화면 연결: id 오타는 조용히 null 이 되어 화면 일부가 말없이 죽는다.
       - name: 스테이지 검증
         run: node codesurfing/tools/verify-stages.js
+
+      - name: 화면 연결 검증
+        run: node codesurfing/tools/verify-ui.js
 
       # ────────────────────────────────────────
       # 배포 꾸러미
       #
       # 게임은 빌드가 없다. 소스가 곧 배포물이다.
       # docs, tools, deploy, scripts 는 개발용이라 서버에 올리지 않는다.
+      # Caddy 설정도 넣지 않는다 (게임 전체 공용, 최초 1회 수동 배치).
       # ────────────────────────────────────────
       - name: 배포 꾸러미 만들기
         run: |
           set -euo pipefail
           rm -rf payload payload.zip
-          mkdir -p payload/web payload/caddy
+          mkdir -p payload/web
 
-          # 게임 본체
           cp codesurfing/index.html payload/web/
           cp -r codesurfing/js       payload/web/js
-
-          cp codesurfing/deploy/caddy/codesurfing.caddy payload/caddy/
 
           # 올라가면 안 되는 것이 섞이지 않았는지 확인한다
           test -f payload/web/index.html
           test -f payload/web/js/stages.js
+          test -f payload/web/js/engine.js
           test -f payload/web/js/storage.js
-          test ! -d payload/web/docs
-          test ! -d payload/web/tools
+          test -f payload/web/js/game.js
+          test ! -e payload/web/docs
+          test ! -e payload/web/tools
+          test ! -e payload/web/scripts
+          test ! -e payload/web/deploy
 
           cd payload && zip -qr ../payload.zip .
           cd .. && ls -lh payload.zip
@@ -110,18 +125,18 @@ jobs:
               "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
           }
 
-          run_ps "New-Item -ItemType Directory -Force -Path '$DEPLOY_PATH/_deploy' | Out-Null"
+          run_ps "New-Item -ItemType Directory -Force -Path '$ROOT/_deploy/$GAME' | Out-Null"
 
           scp -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes \
-            payload.zip "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/_deploy/payload.zip"
+            payload.zip "$SSH_USER@$SSH_HOST:$ROOT/_deploy/$GAME/payload.zip"
           scp -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes \
-            codesurfing/scripts/windows-deploy.ps1 "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/_deploy/windows-deploy.ps1"
+            codesurfing/scripts/windows-deploy.ps1 "$SSH_USER@$SSH_HOST:$ROOT/_deploy/$GAME/windows-deploy.ps1"
 
       - name: 서버 배포
         run: |
           set -euo pipefail
 
-          script="& '$DEPLOY_PATH/_deploy/windows-deploy.ps1' -Root '$DEPLOY_PATH' -Payload '$DEPLOY_PATH/_deploy/payload.zip'"
+          script="& '$ROOT/_deploy/$GAME/windows-deploy.ps1' -Root '$ROOT' -Game '$GAME' -Payload '$ROOT/_deploy/$GAME/payload.zip'"
           encoded="$(printf '%s' "\$ErrorActionPreference='Stop'; $script" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
 
           ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes \
@@ -134,13 +149,13 @@ jobs:
           sleep 3
 
           code=$(curl -sS -o /tmp/i.html -w '%{http_code}' "$SITE/")
-          echo "  /                HTTP $code"
+          echo "  /coding-surfing/       HTTP $code"
           test "$code" = "200"
 
           # 게임 화면이 실제로 들어 있는지 확인한다.
-          # 200 만 보면 Caddy 기본 페이지가 떠도 통과해버린다.
-          grep -q 'id="grid"' /tmp/i.html
+          # 200 만 보면 다른 페이지가 떠도 통과해버린다.
+          grep -q 'id="stage-grid"' /tmp/i.html
 
           js=$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/js/stages.js")
-          echo "  /js/stages.js    HTTP $js"
+          echo "  /coding-surfing/js/... HTTP $js"
           test "$js" = "200"

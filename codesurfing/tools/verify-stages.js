@@ -2,104 +2,95 @@
 // 스테이지 검증 도구
 //   실행: node codesurfing/tools/verify-stages.js
 //
-// 각 스테이지가 실제로 풀 수 있는지 BFS로 확인하고, 최적 블록 수를 계산한다.
+// 각 스테이지가 실제로 풀 수 있는지 확인하고 최적 블록 수를 계산한다.
 // 스테이지를 추가하거나 맵을 고친 뒤에는 반드시 한 번 돌려볼 것.
+// 손으로 최적 블록 수를 세면 틀린다.
+//
+// 시뮬레이션 규칙은 js/engine.js 한 곳에만 있다. 게임 화면과 이 도구가
+// 같은 코드를 쓰므로, 여기서 나온 최적 블록 수는 실제로 달성 가능한 값이다.
 
 const path = require('path');
 const { STAGE_DATA } = require(path.join(__dirname, '..', 'js', 'stages.js'));
+const { Engine } = require(path.join(__dirname, '..', 'js', 'engine.js'));
 
-const DIR_VECT = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const color = {
+  red: s => `\x1b[31m${s}\x1b[0m`,
+  green: s => `\x1b[32m${s}\x1b[0m`,
+  yellow: s => `\x1b[33m${s}\x1b[0m`,
+  dim: s => `\x1b[2m${s}\x1b[0m`,
+};
 
-// (x, y, 방향, 먹은 별 비트마스크) 상태 공간을 너비 우선으로 훑어
-// 목표 도달에 필요한 최소 블록 수를 구한다. 못 풀면 null.
-function solve(st) {
-  const wallSet = new Set(st.walls.map(w => `${w.x},${w.y}`));
-  const starIdx = new Map(st.stars.map((s, i) => [`${s.x},${s.y}`, i]));
-  const allStars = (1 << st.stars.length) - 1;
-
-  const startKey = `${st.start.x},${st.start.y}`;
-  const startMask = starIdx.has(startKey) ? (1 << starIdx.get(startKey)) : 0;
-
-  const key = (x, y, d, m) => `${x},${y},${d},${m}`;
-  const start = { x: st.start.x, y: st.start.y, d: st.start.dir, m: startMask };
-
-  const seen = new Set([key(start.x, start.y, start.d, start.m)]);
-  let frontier = [start];
-  let depth = 0;
-
-  while (frontier.length) {
-    for (const s of frontier) {
-      if (s.x === st.goal.x && s.y === st.goal.y && s.m === allStars) return depth;
-    }
-    const next = [];
-    for (const s of frontier) {
-      for (const cmd of st.blocks) {
-        let { x, y, d, m } = s;
-        if (cmd === 'left') d = (d + 3) % 4;
-        else if (cmd === 'right') d = (d + 1) % 4;
-        else if (cmd === 'forward' || cmd === 'back') {
-          const sign = cmd === 'forward' ? 1 : -1;
-          const [dx, dy] = DIR_VECT[d];
-          const nx = x + dx * sign, ny = y + dy * sign;
-          if (nx < 0 || nx >= st.cols || ny < 0 || ny >= st.rows) continue;
-          if (wallSet.has(`${nx},${ny}`)) continue;
-          x = nx; y = ny;
-          if (starIdx.has(`${x},${y}`)) m |= (1 << starIdx.get(`${x},${y}`));
-        } else {
-          continue; // 시뮬레이션에 영향 없는 블록(대기 등)은 최적해 계산에서 제외
-        }
-        const k = key(x, y, d, m);
-        if (seen.has(k)) continue;
-        seen.add(k);
-        next.push({ x, y, d, m });
-      }
-    }
-    frontier = next;
-    depth++;
-    if (depth > 500) return null;
-  }
-  return null;
+// 한글은 터미널에서 두 칸을 차지해서 padEnd 로는 줄이 맞지 않는다.
+function padDisplay(text, width) {
+  let w = 0;
+  for (const ch of text) w += /[ᄀ-ᇿ　-〿가-힯＀-￯]/.test(ch) ? 2 : 1;
+  return text + ' '.repeat(Math.max(0, width - w));
 }
 
 let failed = 0;
-let prevOpt = 0;
 const results = [];
 
 for (const st of STAGE_DATA) {
   const problems = [];
+
   if (!st.start) problems.push('시작점(S) 없음');
   if (!st.goal) problems.push('목표(G) 없음');
   if (!st.map.every(r => r.length === st.cols)) problems.push('맵 각 줄 길이가 다름');
+  if (!st.blocks || st.blocks.length === 0) problems.push('사용 가능한 블록이 없음');
 
-  const opt = (st.start && st.goal) ? solve(st) : null;
-  if (st.start && st.goal && opt === null) problems.push('풀 수 없음(도달 경로 없음)');
+  let opt = null;
+  if (st.start && st.goal) {
+    // 길이만 믿지 않는다. 실제 블록 순서를 받아서 시뮬레이터로 다시 돌려본다.
+    // 탐색과 실행이 어긋나면(규칙이 갈라지면) 여기서 잡힌다.
+    const solution = Engine.findSolution(st);
+    if (solution === null) {
+      problems.push('풀 수 없음(도달 경로 없음)');
+    } else {
+      opt = solution.length;
+      const replay = Engine.simulate(st, solution);
+      if (!replay.success) {
+        problems.push(`최적해를 재생했는데 클리어되지 않음 [${solution.join(' ')}]`);
+      }
+      // 최적해에 없는 블록이 쓰였는지 (스테이지가 허용하지 않은 블록)
+      const notAllowed = solution.filter(c => !st.blocks.includes(c));
+      if (notAllowed.length) {
+        problems.push(`허용되지 않은 블록 사용: ${[...new Set(notAllowed)].join(', ')}`);
+      }
+    }
+  }
 
   if (problems.length) failed++;
   results.push({ st, opt, problems });
 
   const status = problems.length
-    ? `\x1b[31m실패\x1b[0m ${problems.join(', ')}`
-    : `\x1b[32m정상\x1b[0m 최적 ${String(opt).padStart(2)}블록`;
+    ? `${color.red('실패')} ${problems.join(', ')}`
+    : `${color.green('정상')} 최적 ${String(opt).padStart(2)}블록`;
 
   console.log(
     `Stage ${String(st.id).padStart(2)} [${st.cols}x${st.rows}] ` +
-    `${st.title.padEnd(14)} ${status}  ` +
-    `(별 ${st.stars.length}, 벽 ${st.walls.length}, 블록종류 ${st.blocks.length})`
+    `${padDisplay(st.title, 16)} ${status}  ` +
+    color.dim(`(별 ${st.stars.length}, 벽 ${st.walls.length}, 블록종류 ${st.blocks.length})`)
   );
 }
 
-// 난이도 역전 경고: 최적 블록 수가 앞 스테이지보다 크게 떨어지면 알려준다.
-// (의도한 경우도 있으므로 실패로 처리하지는 않는다)
-console.log('');
+// 난이도 역전 알림.
+// 의도한 경우도 있어서 실패로 처리하지는 않지만, 눈에는 띄게 한다.
+const notes = [];
+let prev = 0;
 for (const { st, opt } of results) {
-  if (opt !== null && opt < prevOpt) {
-    console.log(`\x1b[33m참고\x1b[0m Stage ${st.id}(${opt}블록)이 앞 스테이지(${prevOpt}블록)보다 쉬움 - 의도한 것인지 확인`);
+  if (opt !== null) {
+    if (opt < prev) notes.push(`Stage ${st.id}(${opt}블록)이 앞 스테이지(${prev}블록)보다 쉬움`);
+    prev = opt;
   }
-  if (opt !== null) prevOpt = opt;
+}
+if (notes.length) {
+  console.log('');
+  for (const n of notes) console.log(`${color.yellow('참고')} ${n} - 의도한 것인지 확인`);
 }
 
+console.log('');
 if (failed) {
-  console.log(`\n\x1b[31m${failed}개 스테이지에 문제가 있습니다.\x1b[0m`);
+  console.log(color.red(`${failed}개 스테이지에 문제가 있습니다.`));
   process.exit(1);
 }
-console.log(`\x1b[32m전체 ${STAGE_DATA.length}개 스테이지 통과\x1b[0m`);
+console.log(color.green(`전체 ${STAGE_DATA.length}개 스테이지 통과`));

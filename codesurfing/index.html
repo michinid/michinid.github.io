@@ -2,273 +2,243 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>코드서핑 - Stage 1</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f1220">
+<title>코드서핑</title>
 <style>
   :root {
     --bg: #0f1220;
     --panel: #1a1e33;
     --panel-2: #232948;
+    --line: #2e3454;
     --accent: #6c8cff;
+    --text: #eef1ff;
+    --dim: #9aa2c0;
     --move: #4d7cff;
     --turn: #ff9f4d;
-    --text: #eef1ff;
-    --text-dim: #9aa2c0;
-    --grid-line: #2a2f4a;
-    --wall: #3a3f5c;
     --goal: #4dffa0;
-    --char: #ffd24d;
+    --star: #ffd24d;
+    --wall: #3a3f5c;
+    --cell: #171a2c;
+    --danger: #ff6b6b;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
-    margin: 0; padding: 0; height: 100%;
-    background: var(--bg);
-    color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+                 "Malgun Gothic", "Noto Sans KR", sans-serif;
     overscroll-behavior: none;
-    user-select: none;
+    -webkit-user-select: none; user-select: none;
   }
   #app {
-    max-width: 430px;
-    margin: 0 auto;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    padding: 12px;
+    max-width: 460px; margin: 0 auto; min-height: 100dvh;
+    display: flex; flex-direction: column;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
     gap: 10px;
   }
+  .screen { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .screen[hidden] { display: none; }
 
-  /* 헤더 */
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 4px;
+  /* ── 공통 ─────────────────────────── */
+  .card { background: var(--panel); border-radius: 14px; }
+  .muted { color: var(--dim); }
+
+  /* ── 로비 ─────────────────────────── */
+  #lobby-head { padding: 10px 4px 0; }
+  #lobby-head .brand { font-size: 13px; color: var(--dim); letter-spacing: .04em; }
+  #lobby-head .rank-row {
+    display: flex; align-items: baseline; gap: 8px; margin-top: 2px;
   }
-  header .title { font-size: 14px; color: var(--text-dim); }
-  header .stage { font-size: 18px; font-weight: 700; }
-  header .badge {
-    background: var(--panel-2);
-    border-radius: 20px;
-    padding: 4px 10px;
-    font-size: 12px;
-    color: var(--accent);
-    border: 1px solid rgba(108,140,255,0.4);
+  #lobby-head .rank { font-size: 24px; font-weight: 800; }
+  #lobby-head .chapter { font-size: 12px; color: var(--accent); }
+  #progress-bar {
+    height: 6px; background: var(--panel-2); border-radius: 99px;
+    overflow: hidden; margin-top: 10px;
+  }
+  #progress-fill {
+    height: 100%; background: linear-gradient(90deg, var(--accent), var(--goal));
+    width: 0%; transition: width .4s ease;
+  }
+  #progress-text { font-size: 11px; color: var(--dim); margin-top: 6px; }
+
+  #stage-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    padding: 4px 0;
+  }
+  .stage-btn {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 12px 8px;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    cursor: pointer; color: var(--text); font-family: inherit;
+    transition: transform .08s ease, border-color .15s ease;
+  }
+  .stage-btn:active { transform: scale(.96); }
+  .stage-btn .no { font-size: 20px; font-weight: 800; }
+  .stage-btn .ttl { font-size: 10px; color: var(--dim); text-align: center; line-height: 1.3; }
+  .stage-btn .rec { font-size: 10px; color: var(--goal); font-weight: 700; }
+  .stage-btn.cleared { border-color: rgba(77,255,160,.45); }
+  .stage-btn.perfect { border-color: var(--star); }
+  .stage-btn.perfect .rec { color: var(--star); }
+  .stage-btn.locked {
+    opacity: .4; cursor: not-allowed; background: transparent;
+  }
+  .stage-btn.locked .no { color: var(--dim); }
+
+  /* ── 게임 ─────────────────────────── */
+  #game-head { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  #back-btn {
+    background: var(--panel-2); border: none; color: var(--text);
+    width: 36px; height: 36px; border-radius: 10px; font-size: 18px;
+    cursor: pointer; flex: none;
+  }
+  #game-head .titles { flex: 1; min-width: 0; }
+  #game-head .st-no { font-size: 11px; color: var(--dim); }
+  #game-head .st-title {
+    font-size: 17px; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #opt-badge {
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 20px; padding: 5px 11px; font-size: 11px;
+    color: var(--accent); flex: none; text-align: center; line-height: 1.3;
   }
 
-  /* 문제 설명 */
-  #brief {
-    background: var(--panel);
-    border-radius: 14px;
-    padding: 12px 14px;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--text-dim);
+  #quote {
+    padding: 11px 13px; font-size: 13px; line-height: 1.5; color: var(--dim);
+    border-left: 3px solid var(--accent); background: var(--panel);
+    border-radius: 0 12px 12px 0;
   }
-  #brief b { color: var(--text); }
+  #quote b { color: var(--text); font-weight: 600; }
 
-  /* 그리드 영역 */
-  #stage-wrap {
-    background: var(--panel);
-    border-radius: 16px;
-    padding: 10px;
-    display: flex;
-    justify-content: center;
-  }
+  #stage-wrap { padding: 10px; display: flex; justify-content: center; }
   #grid {
-    display: grid;
-    gap: 2px;
-    width: 100%;
-    aspect-ratio: 1 / 1;
-    max-width: 380px;
+    display: grid; gap: 2px; width: 100%; max-width: 360px;
+    aspect-ratio: 1/1; position: relative;
   }
-  .cell {
-    background: #171a2c;
-    border-radius: 4px;
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
+  .cell { background: var(--cell); border-radius: 4px; position: relative; }
   .cell.wall { background: var(--wall); }
-  .cell.goal {
-    background: radial-gradient(circle, rgba(77,255,160,0.35), transparent 70%);
+  .cell.goal { box-shadow: inset 0 0 0 2px rgba(77,255,160,.5); }
+  .cell .mark {
+    position: absolute; inset: 0; display: flex;
+    align-items: center; justify-content: center;
+    font-size: min(5.5vw, 20px);
   }
-  .cell.goal::after {
-    content: "🚩";
-    font-size: min(6vw, 22px);
-  }
-  .char {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: min(6vw, 24px);
-    transition: transform 0.28s ease, left 0.28s ease, top 0.28s ease;
-    z-index: 5;
-  }
-  .char .face { display: inline-block; transition: transform 0.28s ease; }
+  .cell .mark.taken { opacity: .18; }
 
-  /* 카운터 바 */
-  #stats {
-    display: flex;
-    gap: 8px;
+  #char {
+    position: absolute; display: flex; align-items: center; justify-content: center;
+    transition: left .25s ease, top .25s ease; z-index: 5; pointer-events: none;
   }
-  .stat {
-    flex: 1;
-    background: var(--panel);
-    border-radius: 12px;
-    padding: 8px 10px;
-    text-align: center;
+  #char .body {
+    width: 76%; height: 76%; border-radius: 26%;
+    background: var(--accent); position: relative;
+    display: flex; align-items: center; justify-content: center;
+    transition: transform .25s ease;
+    box-shadow: 0 2px 8px rgba(0,0,0,.4);
   }
-  .stat .num { font-size: 20px; font-weight: 800; color: var(--accent); }
-  .stat .lbl { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+  #char .body::after {   /* 바라보는 방향 표시 */
+    content: ''; position: absolute; right: -5px;
+    border: 5px solid transparent; border-left-color: var(--accent);
+  }
+  #char .face { font-size: min(4.5vw, 17px); }
+  #char.bump .body { animation: bump .25s ease; }
+  @keyframes bump {
+    0%,100% { transform: translateX(0) rotate(var(--rot,0deg)); }
+    50% { transform: translateX(3px) rotate(var(--rot,0deg)); }
+  }
 
-  /* 프로그램 영역 */
-  #program-wrap {
-    background: var(--panel);
-    border-radius: 14px;
-    padding: 10px;
-    min-height: 78px;
+  /* ── 통계 ─────────────────────────── */
+  #stats { display: flex; gap: 8px; }
+  .stat { flex: 1; padding: 8px 6px; text-align: center; }
+  .stat .n { font-size: 19px; font-weight: 800; }
+  .stat .l { font-size: 10px; color: var(--dim); margin-top: 1px; }
+  .stat .n.over { color: var(--turn); }
+  .stat .n.best { color: var(--goal); }
+
+  /* ── 프로그램 ─────────────────────── */
+  #program-wrap { padding: 10px; }
+  #prog-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; color: var(--dim); margin-bottom: 7px;
   }
-  #program-wrap .ph-label {
-    font-size: 11px;
-    color: var(--text-dim);
-    margin-bottom: 6px;
-    display: flex;
-    justify-content: space-between;
-  }
-  #program-wrap .ph-label span.clear {
-    color: #ff6b6b;
-    cursor: pointer;
+  #clear-btn {
+    background: none; border: none; color: var(--danger);
+    font-size: 11px; cursor: pointer; font-family: inherit; padding: 2px 4px;
   }
   #program {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-height: 40px;
+    display: flex; flex-wrap: wrap; gap: 5px;
+    min-height: 42px; max-height: 132px; overflow-y: auto;
   }
   #program:empty::before {
-    content: "블록을 눌러서 순서를 만들어보세요 👇";
-    color: var(--text-dim);
-    font-size: 12px;
-    padding: 8px 0;
+    content: '아래 블록을 눌러 순서를 만들어보세요';
+    color: var(--dim); font-size: 12px; padding: 10px 2px;
   }
-  .prog-block {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 6px 10px;
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #0b0d18;
-    cursor: pointer;
-    animation: pop 0.15s ease;
+  .pblock {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 6px 9px; border-radius: 9px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    animation: pop .13s ease;
   }
-  .prog-block.move { background: var(--move); color: #fff; }
-  .prog-block.turn { background: var(--turn); color: #201200; }
-  .prog-block .idx {
-    font-size: 10px;
-    opacity: 0.7;
-  }
-  @keyframes pop {
-    from { transform: scale(0.7); opacity: 0; }
-    to { transform: scale(1); opacity: 1; }
-  }
+  .pblock.move { background: var(--move); color: #fff; }
+  .pblock.turn { background: var(--turn); color: #2a1800; }
+  .pblock .i { font-size: 9px; opacity: .65; font-weight: 700; }
+  .pblock.now { outline: 2px solid #fff; outline-offset: 1px; }
+  @keyframes pop { from { transform: scale(.75); opacity: 0 } to { transform: scale(1); opacity: 1 } }
 
-  /* 블록 팔레트 */
-  #palette {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
+  /* ── 팔레트 ───────────────────────── */
+  #palette { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  #palette.one { grid-template-columns: 1fr; }
+  .bbtn {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 13px 8px; border: none; border-radius: 12px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    font-family: inherit; color: #fff; background: var(--move);
+    transition: transform .07s ease;
   }
-  .block-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 10px;
-    border-radius: 12px;
-    border: none;
-    font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
-    color: #fff;
-    background: var(--move);
-    transition: transform 0.08s ease;
-  }
-  .block-btn.turn { background: var(--turn); color: #201200; }
-  .block-btn:active { transform: scale(0.95); }
-  .block-btn .icon { font-size: 18px; }
+  .bbtn.turn { background: var(--turn); color: #2a1800; }
+  .bbtn:active { transform: scale(.95); }
+  .bbtn:disabled { opacity: .45; }
 
-  /* 실행 버튼 */
-  #controls {
-    display: flex;
-    gap: 8px;
-  }
+  /* ── 조작 ─────────────────────────── */
+  #controls { display: flex; gap: 8px; }
   #controls button {
-    flex: 1;
-    padding: 14px;
-    border-radius: 14px;
-    border: none;
-    font-size: 15px;
-    font-weight: 800;
-    cursor: pointer;
+    padding: 14px; border: none; border-radius: 13px;
+    font-size: 15px; font-weight: 800; cursor: pointer; font-family: inherit;
   }
-  #run-btn { background: var(--accent); color: #fff; }
-  #run-btn:disabled { opacity: 0.5; }
-  #reset-btn { background: var(--panel-2); color: var(--text-dim); flex: 0 0 90px; }
+  #reset-btn { flex: 0 0 84px; background: var(--panel-2); color: var(--dim); }
+  #run-btn { flex: 1; background: var(--accent); color: #fff; }
+  #run-btn:disabled { opacity: .5; }
 
-  /* 결과 모달 */
-  #result-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(5,6,15,0.75);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    z-index: 50;
-    padding: 20px;
+  /* ── 결과 ─────────────────────────── */
+  #overlay {
+    position: fixed; inset: 0; background: rgba(5,6,15,.8);
+    display: none; align-items: center; justify-content: center;
+    padding: 20px; z-index: 50;
   }
-  #result-overlay.show { display: flex; }
-  #result-card {
-    background: var(--panel);
-    border-radius: 20px;
-    padding: 24px 20px;
-    max-width: 340px;
-    width: 100%;
-    text-align: center;
-    border: 1px solid rgba(108,140,255,0.3);
+  #overlay.show { display: flex; }
+  #result {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 20px; padding: 24px 20px; width: 100%; max-width: 330px;
+    text-align: center; animation: rise .2s ease;
   }
-  #result-card .emoji { font-size: 40px; margin-bottom: 8px; }
-  #result-card h2 { margin: 0 0 6px; font-size: 20px; }
-  #result-card p.quote {
-    font-size: 13px;
-    color: var(--text-dim);
-    margin: 10px 0 16px;
-    line-height: 1.5;
-    background: var(--panel-2);
-    padding: 10px 12px;
-    border-radius: 10px;
+  @keyframes rise { from { transform: translateY(14px); opacity: 0 } to { transform: none; opacity: 1 } }
+  #r-emoji { font-size: 42px; }
+  #r-title { margin: 6px 0 0; font-size: 20px; }
+  #r-badge { font-size: 11px; color: var(--star); font-weight: 700; margin-top: 4px; }
+  #r-quote {
+    font-size: 13px; color: var(--dim); line-height: 1.55;
+    background: var(--panel-2); padding: 11px 13px;
+    border-radius: 11px; margin: 14px 0;
   }
-  #result-stats {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 18px;
-  }
-  #result-stats .rstat { flex: 1; background: var(--panel-2); border-radius: 10px; padding: 8px; }
-  #result-stats .rstat .n { font-size: 18px; font-weight: 800; }
-  #result-stats .rstat .l { font-size: 10px; color: var(--text-dim); }
-  #result-card .row { display: flex; gap: 8px; }
-  #result-card button {
-    flex: 1;
-    padding: 12px;
-    border-radius: 12px;
-    border: none;
-    font-weight: 700;
-    cursor: pointer;
-    font-size: 14px;
+  #r-stats { display: flex; gap: 8px; margin-bottom: 16px; }
+  #r-stats > div { flex: 1; background: var(--panel-2); border-radius: 10px; padding: 9px 4px; }
+  #r-stats .n { font-size: 17px; font-weight: 800; }
+  #r-stats .l { font-size: 10px; color: var(--dim); margin-top: 1px; }
+  #r-btns { display: flex; gap: 8px; }
+  #r-btns button {
+    flex: 1; padding: 13px; border: none; border-radius: 12px;
+    font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit;
   }
   #retry-btn { background: var(--panel-2); color: var(--text); }
   #next-btn { background: var(--accent); color: #fff; }
@@ -277,237 +247,80 @@
 <body>
 <div id="app">
 
-  <header>
-    <div>
-      <div class="title">코드서핑</div>
-      <div class="stage">Stage 1 · 첫 발걸음</div>
+  <!-- ══ 로비 ══════════════════════════ -->
+  <section id="lobby" class="screen">
+    <div id="lobby-head">
+      <div class="brand">CODE SURFING</div>
+      <div class="rank-row">
+        <span class="rank" id="rank-name">게임 오타쿠</span>
+        <span class="chapter" id="chapter-name">입문기 · 퍼즐</span>
+      </div>
+      <div id="progress-bar"><div id="progress-fill"></div></div>
+      <div id="progress-text">0 / 10 클리어</div>
     </div>
-    <div class="badge">🎮 게임 오타쿠 김준</div>
-  </header>
+    <div id="stage-grid"></div>
+  </section>
 
-  <div id="brief">
-    "어? 저 캐릭터는 어떻게 움직이는거지?"<br>
-    <b>블록을 순서대로 놓아서</b> 김준의 캐릭터를 깃발까지 이동시켜보자!
-  </div>
+  <!-- ══ 게임 ══════════════════════════ -->
+  <section id="game" class="screen" hidden>
+    <div id="game-head">
+      <button id="back-btn" aria-label="로비로">‹</button>
+      <div class="titles">
+        <div class="st-no" id="st-no">Stage 1</div>
+        <div class="st-title" id="st-title">첫 발걸음</div>
+      </div>
+      <div id="opt-badge">최적 <b id="opt-n">3</b>블록</div>
+    </div>
 
-  <div id="stage-wrap">
-    <div id="grid"></div>
-  </div>
+    <div id="quote"></div>
 
-  <div id="stats">
-    <div class="stat"><div class="num" id="stat-blocks">0</div><div class="lbl">사용 블록</div></div>
-    <div class="stat"><div class="num" id="stat-optimal">3</div><div class="lbl">최적 블록</div></div>
-    <div class="stat"><div class="num" id="stat-time">0.0s</div><div class="lbl">실행 시간</div></div>
-  </div>
+    <div id="stage-wrap" class="card"><div id="grid"></div></div>
 
-  <div id="program-wrap">
-    <div class="ph-label"><span>나의 코드</span><span class="clear" id="clear-btn">전체 삭제</span></div>
-    <div id="program"></div>
-  </div>
+    <div id="stats">
+      <div class="stat card"><div class="n" id="s-blocks">0</div><div class="l">사용 블록</div></div>
+      <div class="stat card"><div class="n" id="s-star">-</div><div class="l">별</div></div>
+      <div class="stat card"><div class="n" id="s-best">-</div><div class="l">내 최고</div></div>
+    </div>
 
-  <div id="palette">
-    <button class="block-btn move" data-cmd="forward"><span class="icon">⬆️</span>앞으로 가기</button>
-    <button class="block-btn move" data-cmd="back"><span class="icon">⬇️</span>뒤로 가기</button>
-    <button class="block-btn turn" data-cmd="left"><span class="icon">↪️</span>왼쪽 회전</button>
-    <button class="block-btn turn" data-cmd="right"><span class="icon">↩️</span>오른쪽 회전</button>
-  </div>
+    <div id="program-wrap" class="card">
+      <div id="prog-head">
+        <span>나의 코드 <span class="muted" id="prog-hint">(블록을 누르면 지워집니다)</span></span>
+        <button id="clear-btn">전체 삭제</button>
+      </div>
+      <div id="program"></div>
+    </div>
 
-  <div id="controls">
-    <button id="reset-btn">초기화</button>
-    <button id="run-btn">▶ 실행하기</button>
-  </div>
+    <div id="palette"></div>
 
+    <div id="controls">
+      <button id="reset-btn">초기화</button>
+      <button id="run-btn">▶ 실행하기</button>
+    </div>
+  </section>
 </div>
 
-<div id="result-overlay">
-  <div id="result-card">
-    <div class="emoji" id="result-emoji">🎉</div>
-    <h2 id="result-title">클리어!</h2>
-    <p class="quote" id="result-quote"></p>
-    <div id="result-stats">
-      <div class="rstat"><div class="n" id="r-blocks">0</div><div class="l">사용 블록</div></div>
-      <div class="rstat"><div class="n" id="r-time">0.0s</div><div class="l">소요 시간</div></div>
+<!-- ══ 결과 ══════════════════════════ -->
+<div id="overlay">
+  <div id="result">
+    <div id="r-emoji">🎉</div>
+    <h2 id="r-title">클리어!</h2>
+    <div id="r-badge"></div>
+    <p id="r-quote"></p>
+    <div id="r-stats">
+      <div><div class="n" id="r-blocks">0</div><div class="l">사용 블록</div></div>
+      <div><div class="n" id="r-opt">0</div><div class="l">최적 블록</div></div>
+      <div><div class="n" id="r-time">0.0s</div><div class="l">시간</div></div>
     </div>
-    <div class="row">
+    <div id="r-btns">
       <button id="retry-btn">다시 도전</button>
-      <button id="next-btn">확인</button>
+      <button id="next-btn">다음</button>
     </div>
   </div>
 </div>
 
-<script>
-// ===== Stage 1 정의: 5x5 그리드, 벽 없음, 3칸 직진 =====
-const COLS = 5, ROWS = 5;
-const START = { x: 0, y: 2, dir: 0 }; // dir: 0=오른쪽,1=아래,2=왼쪽,3=위
-const GOAL = { x: 3, y: 2 };
-const WALLS = [];
-const OPTIMAL_BLOCKS = 3;
-
-const DIR_VECT = [ [1,0], [0,1], [-1,0], [0,-1] ];
-const DIR_ROT = [0, 90, 180, 270];
-
-let program = [];
-let running = false;
-
-const gridEl = document.getElementById('grid');
-const programEl = document.getElementById('program');
-const statBlocks = document.getElementById('stat-blocks');
-const statTime = document.getElementById('stat-time');
-
-function buildGrid() {
-  gridEl.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
-  gridEl.style.gridTemplateRows = `repeat(${ROWS}, 1fr)`;
-  gridEl.innerHTML = '';
-  for (let y = 0; y < ROWS; y++) {
-    for (let x = 0; x < COLS; x++) {
-      const cell = document.createElement('div');
-      cell.className = 'cell';
-      cell.dataset.x = x; cell.dataset.y = y;
-      if (WALLS.some(w => w.x === x && w.y === y)) cell.classList.add('wall');
-      if (x === GOAL.x && y === GOAL.y) cell.classList.add('goal');
-      gridEl.appendChild(cell);
-    }
-  }
-  const charEl = document.createElement('div');
-  charEl.className = 'char';
-  charEl.id = 'char';
-  charEl.innerHTML = '<span class="face">🧑‍💻</span>';
-  gridEl.appendChild(charEl);
-  placeChar(START.x, START.y, START.dir);
-}
-
-function cellRect(x, y) {
-  const cellSize = gridEl.clientWidth / COLS;
-  return { left: x * cellSize, top: y * cellSize, size: cellSize };
-}
-
-let lastPos = [START.x, START.y, START.dir];
-function placeChar(x, y, dir) {
-  lastPos = [x, y, dir];
-  const charEl = document.getElementById('char');
-  const r = cellRect(x, y);
-  charEl.style.width = r.size + 'px';
-  charEl.style.height = r.size + 'px';
-  charEl.style.left = r.left + 'px';
-  charEl.style.top = r.top + 'px';
-  charEl.querySelector('.face').style.transform = `rotate(${DIR_ROT[dir]}deg)`;
-}
-
-function renderProgram() {
-  programEl.innerHTML = '';
-  program.forEach((cmd, i) => {
-    const el = document.createElement('div');
-    const isMove = cmd === 'forward' || cmd === 'back';
-    el.className = 'prog-block ' + (isMove ? 'move' : 'turn');
-    el.innerHTML = `<span class="idx">${i+1}</span>${labelOf(cmd)}`;
-    el.onclick = () => { if (!running) { program.splice(i,1); renderProgram(); updateStats(); } };
-    programEl.appendChild(el);
-  });
-  updateStats();
-}
-
-function labelOf(cmd) {
-  return { forward: '⬆️ 앞으로', back: '⬇️ 뒤로', left: '↪️ 좌회전', right: '↩️ 우회전' }[cmd];
-}
-
-function updateStats() {
-  statBlocks.textContent = program.length;
-}
-
-document.querySelectorAll('.block-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (running) return;
-    program.push(btn.dataset.cmd);
-    renderProgram();
-  });
-});
-
-document.getElementById('clear-btn').onclick = () => {
-  if (running) return;
-  program = [];
-  renderProgram();
-};
-
-document.getElementById('reset-btn').onclick = () => {
-  if (running) return;
-  placeChar(START.x, START.y, START.dir);
-};
-
-async function runProgram() {
-  if (running || program.length === 0) return;
-  running = true;
-  document.getElementById('run-btn').disabled = true;
-  placeChar(START.x, START.y, START.dir);
-  await sleep(200);
-
-  let { x, y, dir } = { ...START };
-  const startTime = performance.now();
-
-  for (const cmd of program) {
-    if (cmd === 'left') dir = (dir + 3) % 4;
-    else if (cmd === 'right') dir = (dir + 1) % 4;
-    else {
-      const sign = cmd === 'forward' ? 1 : -1;
-      const [dx, dy] = DIR_VECT[dir];
-      const nx = x + dx * sign, ny = y + dy * sign;
-      if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !WALLS.some(w => w.x === nx && w.y === ny)) {
-        x = nx; y = ny;
-      }
-    }
-    placeChar(x, y, dir);
-    await sleep(300);
-  }
-
-  const elapsed = (performance.now() - startTime) / 1000;
-  statTime.textContent = elapsed.toFixed(1) + 's';
-
-  const success = (x === GOAL.x && y === GOAL.y);
-  await sleep(200);
-  showResult(success, elapsed);
-  running = false;
-  document.getElementById('run-btn').disabled = false;
-}
-
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-
-document.getElementById('run-btn').onclick = runProgram;
-
-function showResult(success, elapsed) {
-  const overlay = document.getElementById('result-overlay');
-  const emoji = document.getElementById('result-emoji');
-  const title = document.getElementById('result-title');
-  const quote = document.getElementById('result-quote');
-
-  if (success) {
-    emoji.textContent = program.length <= OPTIMAL_BLOCKS ? '🏆' : '🎉';
-    title.textContent = program.length <= OPTIMAL_BLOCKS ? '완벽한 클리어!' : '클리어!';
-    quote.textContent = program.length <= OPTIMAL_BLOCKS
-      ? '"오, 이 정도면 낭비 없이 딱 맞췄는데? 재밌잖아!"'
-      : `"음... 이렇게도 되긴 하는데, ${OPTIMAL_BLOCKS}개로도 될 것 같은데?"`;
-  } else {
-    emoji.textContent = '🤔';
-    title.textContent = '아직 도착 못했어';
-    quote.textContent = '"어라, 깃발까지 못 갔네. 블록 순서를 다시 살펴볼까?"';
-  }
-
-  document.getElementById('r-blocks').textContent = program.length;
-  document.getElementById('r-time').textContent = elapsed.toFixed(1) + 's';
-  overlay.classList.add('show');
-}
-
-document.getElementById('retry-btn').onclick = () => {
-  document.getElementById('result-overlay').classList.remove('show');
-  program = [];
-  renderProgram();
-  placeChar(START.x, START.y, START.dir);
-};
-document.getElementById('next-btn').onclick = () => {
-  document.getElementById('result-overlay').classList.remove('show');
-};
-
-buildGrid();
-renderProgram();
-window.addEventListener('resize', () => placeChar(...lastPos));
-</script>
+<script src="js/stages.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/game.js"></script>
 </body>
 </html>
