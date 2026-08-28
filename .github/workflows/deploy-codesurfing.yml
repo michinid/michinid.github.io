@@ -1,0 +1,146 @@
+name: Deploy codesurfing
+
+# main 에 푸시되고 codesurfing/ 아래가 바뀌면 자체 서버(wook-server, Windows)로 배포한다.
+#
+# 서버는 Tailscale 안에만 있고 공인 SSH 포트가 없다. 러너가 먼저 tailnet 에
+# 합류한 뒤 SSH 로 들어간다. coteum / krpatcharchive-v2 와 같은 방식이다.
+#
+# 이 저장소는 프로젝트가 여러 개(vwcalc, sseodum, codesurfing)라서
+# paths 로 codesurfing 만 걸러낸다. 다른 프로젝트를 건드렸을 때 배포가 돌지 않는다.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'codesurfing/**'
+      - '.github/workflows/deploy-codesurfing.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # Tailscale OIDC
+
+concurrency:
+  group: deploy-codesurfing
+  cancel-in-progress: false # 배포 중간에 끊기면 반쪽만 반영된다
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    env:
+      SSH_HOST: ${{ vars.SSH_HOST }}
+      SSH_USER: ${{ vars.SSH_USER }}
+      # 경로에 역슬래시를 쓰지 않는다.
+      # bash → ssh → cmd → PowerShell 을 지나는 동안 역슬래시가 한 겹씩 사라져
+      # 조용히 다른 경로가 된다. PowerShell 은 슬래시 경로를 그대로 받는다.
+      DEPLOY_PATH: C:/codesurfing
+      SITE: https://codesurfing.minwook.net
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # 배포 전 게이트. 풀 수 없는 스테이지가 섞이면 여기서 막는다.
+      # 빌드가 없는 정적 사이트라 이게 유일한 자동 검사다.
+      - name: 스테이지 검증
+        run: node codesurfing/tools/verify-stages.js
+
+      # ────────────────────────────────────────
+      # 배포 꾸러미
+      #
+      # 게임은 빌드가 없다. 소스가 곧 배포물이다.
+      # docs, tools, deploy, scripts 는 개발용이라 서버에 올리지 않는다.
+      # ────────────────────────────────────────
+      - name: 배포 꾸러미 만들기
+        run: |
+          set -euo pipefail
+          rm -rf payload payload.zip
+          mkdir -p payload/web payload/caddy
+
+          # 게임 본체
+          cp codesurfing/index.html payload/web/
+          cp -r codesurfing/js       payload/web/js
+
+          cp codesurfing/deploy/caddy/codesurfing.caddy payload/caddy/
+
+          # 올라가면 안 되는 것이 섞이지 않았는지 확인한다
+          test -f payload/web/index.html
+          test -f payload/web/js/stages.js
+          test -f payload/web/js/storage.js
+          test ! -d payload/web/docs
+          test ! -d payload/web/tools
+
+          cd payload && zip -qr ../payload.zip .
+          cd .. && ls -lh payload.zip
+
+      - name: Tailscale 연결
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ vars.SSH_HOST }}
+
+      - name: SSH 준비
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+
+          # CR 을 지운다. Windows 에서 복사한 키를 붙여넣으면 줄 끝에 \r 이 남고,
+          # 리눅스 OpenSSH 는 그런 키를 "invalid format" 으로 거부한다.
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          # 키가 실제로 읽히는지 먼저 확인한다.
+          ssh-keygen -y -f ~/.ssh/id_ed25519 > /dev/null
+
+          ssh-keyscan -T 10 -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      # PowerShell 명령은 UTF-16LE + Base64 로 넘긴다.
+      # 서버의 SSH 기본 셸이 cmd 라서 | " ' 가 중간에서 깨진다.
+      - name: 업로드
+        run: |
+          set -euo pipefail
+
+          run_ps() {
+            local encoded
+            encoded="$(printf '%s' "\$ErrorActionPreference='Stop'; $1" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+            ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes \
+              "$SSH_USER@$SSH_HOST" \
+              "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
+          }
+
+          run_ps "New-Item -ItemType Directory -Force -Path '$DEPLOY_PATH/_deploy' | Out-Null"
+
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes \
+            payload.zip "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/_deploy/payload.zip"
+          scp -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes \
+            codesurfing/scripts/windows-deploy.ps1 "$SSH_USER@$SSH_HOST:$DEPLOY_PATH/_deploy/windows-deploy.ps1"
+
+      - name: 서버 배포
+        run: |
+          set -euo pipefail
+
+          script="& '$DEPLOY_PATH/_deploy/windows-deploy.ps1' -Root '$DEPLOY_PATH' -Payload '$DEPLOY_PATH/_deploy/payload.zip'"
+          encoded="$(printf '%s' "\$ErrorActionPreference='Stop'; $script" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)"
+
+          ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes \
+            "$SSH_USER@$SSH_HOST" \
+            "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
+
+      - name: 배포 확인
+        run: |
+          set -euo pipefail
+          sleep 3
+
+          code=$(curl -sS -o /tmp/i.html -w '%{http_code}' "$SITE/")
+          echo "  /                HTTP $code"
+          test "$code" = "200"
+
+          # 게임 화면이 실제로 들어 있는지 확인한다.
+          # 200 만 보면 Caddy 기본 페이지가 떠도 통과해버린다.
+          grep -q 'id="grid"' /tmp/i.html
+
+          js=$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/js/stages.js")
+          echo "  /js/stages.js    HTTP $js"
+          test "$js" = "200"

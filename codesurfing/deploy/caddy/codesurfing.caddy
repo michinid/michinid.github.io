@@ -1,0 +1,49 @@
+# 코드서핑 — Caddy 사이트 블록
+#
+# 서버(wook-server, Windows)의 C:\caddy\codesurfing.caddy 로 배치하고
+# C:\caddy\Caddyfile 마지막에 `import codesurfing.caddy` 한 줄을 넣는다.
+# 기존 도메인 설정(coteum, krpatcharchive 등)과 같은 방식이다.
+
+codesurfing.minwook.net {
+	encode zstd gzip
+
+	# 공유기의 80번은 NAS로 가고 Caddy는 443만 받는다.
+	# 그래서 HTTP-01 챌린지가 도달하지 못한다. TLS-ALPN으로만 발급받는다.
+	# (coteum.caddy 도 같은 이유로 같은 설정을 쓴다)
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+
+	root * C:/codesurfing/web
+
+	# ── 랭킹 API 자리 ───────────────────────────────
+	# 아직 없다. 서버 랭킹을 붙일 때 이 블록을 살린다.
+	# 게임과 같은 도메인이라 CORS 설정이 필요 없다.
+	#
+	# handle /api/* {
+	# 	reverse_proxy 127.0.0.1:3302
+	# }
+
+	# ── 게임 파일 ───────────────────────────────────
+	# 파일명에 해시가 없다(빌드 도구를 쓰지 않는 정적 사이트).
+	# 캐시를 걸면 고친 내용이 브라우저에 반영되지 않으므로 캐시하지 않는다.
+	# 파일이 작아서 매번 받아도 부담이 없다.
+	#
+	# 나중에 번들러를 도입해 파일명에 해시가 붙으면,
+	# 그때 /assets/* 를 영구 캐시로 분리한다.
+	handle {
+		header Cache-Control "no-cache, must-revalidate"
+		file_server
+	}
+}
